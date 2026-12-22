@@ -1,0 +1,43 @@
+import { Link } from 'react-router-dom'
+import { api } from '../api'
+import { usePolling } from '../hooks'
+import type { MatchListItem } from '../types'
+
+export default function MatchList() {
+  const { data, error } = usePolling(() => api<MatchListItem[]>('/api/matches'), 5000)
+  return (
+    <div className="page">
+      <h1 className="page__title">Live matches</h1>
+      <p className="muted">Every ball reaches every fan within a second, and a fan who drops out catches up without missing one.</p>
+      {error && !data && <p className="note note--err" role="alert">Couldn't load matches: {error}. Retrying…</p>}
+      {!data && !error && <div className="card skeleton" aria-busy="true">Loading matches…</div>}
+      {data && data.length === 0 && <div className="card empty">No matches right now.</div>}
+      <ul className="matchlist">
+        {data?.map((m) => (
+          <li key={m.id}>
+            <Link to={`/match/${m.id}`} className="card matchcard">
+              <div className="matchcard__top">
+                <span className={`badge badge--${m.status}`}>{m.status === 'live' ? '● LIVE' : m.status.toUpperCase()}</span>
+                {m.isDemo && <span className="tag">always live</span>}
+                <span className="muted small">{m.watching} watching</span>
+              </div>
+              <h2 className="matchcard__title">{m.title}</h2>
+              {m.score ? (
+                <p className="matchcard__score">
+                  <span>{m.score.team}</span>{' '}
+                  <strong className="num">{m.score.runs}/{m.score.wickets}</strong>{' '}
+                  <span className="muted num">({m.score.overs} ov)</span>
+                  {m.innings === 2 && m.innings1 && (
+                    <span className="muted small"> · chasing {m.innings1.runs + 1}</span>
+                  )}
+                </p>
+              ) : <p className="muted">Starting…</p>}
+              {m.result && <p className="small">{m.result}</p>}
+              <span className="matchcard__cta">Open match centre →</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}

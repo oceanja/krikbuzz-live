@@ -77,14 +77,14 @@ def new_state(batting_first: Squad, batting_second: Squad) -> EngineState:
 def _bat_weights(over: int, skill: float, chasing_hard: bool) -> list[float]:
     """Relative weights for 0,1,2,3,4,6 off the bat."""
     if over <= 6:            # powerplay: field up, more boundaries
-        w = [36, 31, 8, 1, 17, 7]
+        w = [38, 31, 8, 1, 15, 6]
     elif over >= 17:         # death overs: swing hard
         w = [27, 33, 10, 1, 17, 12]
     else:
-        w = [33, 40, 10, 1, 11, 5]
+        w = [35, 40, 10, 1, 10, 4]
     if chasing_hard:
-        w[4] *= 1.25
-        w[5] *= 1.35
+        w[4] *= 1.12
+        w[5] *= 1.2
     w[4] *= skill
     w[5] *= skill
     return w
@@ -128,7 +128,7 @@ def bowl(state: EngineState, rng: random.Random) -> dict:
         d["runs"] = rng.choices((0, 1, 2, 4, 6), (40, 35, 8, 12, 5))[0]
         return d
 
-    wicket_p = 0.047 / skill * (1.3 if death else 1.0) * (1.2 if chasing_hard else 1.0)
+    wicket_p = 0.047 / skill * (1.3 if death else 1.0) * (1.3 if chasing_hard else 1.0)
     if rng.random() < wicket_p:
         kind = rng.choices(WICKET_KINDS, WICKET_WEIGHTS)[0]
         out = batter

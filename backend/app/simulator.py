@@ -80,6 +80,7 @@ class Runner:
         self.squads: tuple[str, str] = ("bolts", "monsoons")
         self.bg: set[asyncio.Task] = set()
         self.last_ball_at = 0.0
+        self.recent_templates: list[str] = []
 
     # ------------------------------------------------------------ lifecycle
 
@@ -397,7 +398,7 @@ class Runner:
             elif raw:
                 metrics.counters["commentary.rejected"] += 1
         if not line:
-            line = comm.bank_line(ball, self.rng)
+            line = comm.bank_line(ball, self.rng, self.recent_templates)
         metrics.counters[f"commentary.{source}"] += 1
         await self.pool.execute(
             "INSERT INTO commentary (match_id, ball_seq, text, source) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING",

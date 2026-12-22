@@ -133,10 +133,16 @@ def event_key(ball: dict) -> str:
     return {0: "dot", 1: "single", 2: "two", 3: "three", 4: "four", 6: "six"}.get(ball["runs"], "single")
 
 
-def bank_line(ball: dict, rng: random.Random | None = None) -> str:
+def bank_line(ball: dict, rng: random.Random | None = None, recent: list[str] | None = None) -> str:
+    """A fallback line for this ball, avoiding templates used in the last few balls."""
     rng = rng or random
     w = ball.get("wicket") or {}
-    tpl = rng.choice(BANK[event_key(ball)])
+    options = BANK[event_key(ball)]
+    fresh = [t for t in options if t not in (recent or [])] or options
+    tpl = rng.choice(fresh)
+    if recent is not None:
+        recent.append(tpl)
+        del recent[:-6]
     return tpl.format(batter=ball["batter"], bowler=ball["bowler"],
                       fielder=w.get("fielder") or "the fielder", out=w.get("playerOut") or ball["batter"])
 
