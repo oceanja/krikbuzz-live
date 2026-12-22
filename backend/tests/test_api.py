@@ -9,12 +9,7 @@ import time
 import asyncpg
 import pytest
 
-TEST_DB = os.environ.get("TEST_DATABASE_URL", "postgresql://localhost:5432/krikbuzz_test")
-os.environ.update({
-    "DATABASE_URL": TEST_DB, "BALL_INTERVAL_MS": "300", "JWT_SECRET": "test-secret-0123456789-0123456789-abcdef",
-    "SEED_ADMIN_EMAIL": "admin@test.dev", "SEED_ADMIN_PASSWORD": "admin-pass-1",
-    "SEED_FAN_EMAIL": "", "SEED_FAN_PASSWORD": "", "GEMINI_API_KEY": "", "GROQ_API_KEY": "",
-})
+TEST_DB = os.environ["DATABASE_URL"]   # set by conftest.py before any app import
 
 
 async def _reset_db():

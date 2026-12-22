@@ -269,8 +269,9 @@ async def h_current_score(ctx: MatchCtx, r: Route) -> Answer:
     team = ctx.batting_team(row["innings"])
     rr = run_rate(row["score_runs"], row["legal_balls"])
     text = (f"{team} are {row['score_runs']}/{row['score_wkts']} after {overs_str(row['legal_balls'])} overs "
-            f"(run rate {rr:.2f}).")
-    data = {"runs": row["score_runs"], "wickets": row["score_wkts"], "overs": overs_str(row["legal_balls"])}
+            f"(run rate {rr}).")
+    data = {"runs": row["score_runs"], "wickets": row["score_wkts"], "overs": overs_str(row["legal_balls"]),
+            "runRate": rr}
     if row["innings"] == 2:
         first = await _innings_total(ctx, 1)
         need = first["runs"] + 1 - row["score_runs"]
@@ -382,7 +383,7 @@ async def h_player_bowling(ctx: MatchCtx, r: Route) -> Answer:
         return Answer(f"{p} hasn't bowled in this match yet.", "player_bowling", data={"bowler": p})
     econ = run_rate(row["c"], row["legal"])
     text = (f"{p} has bowled {overs_str(row['legal'])} overs, conceding {row['c']} runs for "
-            f"{_plural(row['w'], 'wicket')} (economy {econ:.2f}).")
+            f"{_plural(row['w'], 'wicket')} (economy {econ}).")
     seqs = list(row["seqs"] or []) or [row["last_seq"]]
     return Answer(text, "player_bowling", seqs=seqs,
                   data={"bowler": p, "overs": overs_str(row["legal"]), "runs": row["c"], "wickets": row["w"],
@@ -525,7 +526,9 @@ async def h_wickets(ctx: MatchCtx, r: Route) -> Answer:
     outs = "; ".join(f"{x['wicket']['playerOut']} ({describe_dismissal(x['wicket'], x['bowler'])}, "
                      f"{x['over'] - 1}.{x['ball']})" for x in rows)
     text = f"{team} have lost {_plural(len(rows), 'wicket')} in innings {inn}: {outs}."
-    return Answer(text, "wickets", seqs=[x["seq"] for x in rows], data={"wickets": len(rows)})
+    return Answer(text, "wickets", seqs=[x["seq"] for x in rows], data={
+        "innings": inn, "wickets": len(rows),
+        "dismissals": [{"player": x["wicket"]["playerOut"], "at": f"{x['over'] - 1}.{x['ball']}"} for x in rows]})
 
 
 async def h_last_wicket(ctx: MatchCtx, r: Route) -> Answer:
@@ -540,7 +543,8 @@ async def h_last_wicket(ctx: MatchCtx, r: Route) -> Answer:
     text = (f"The last wicket was {w['playerOut']}, {describe_dismissal(w, row['bowler'])}, at "
             f"{row['over'] - 1}.{row['ball']} in innings {row['innings']}, with the score {row['score_runs']}/{row['score_wkts']}.")
     return Answer(text, "last_wicket", seqs=[row["seq"]],
-                  data={"player": w["playerOut"], "score": f"{row['score_runs']}/{row['score_wkts']}"})
+                  data={"player": w["playerOut"], "innings": row["innings"], "at": f"{row['over'] - 1}.{row['ball']}",
+                        "score": f"{row['score_runs']}/{row['score_wkts']}"})
 
 
 async def _last_ball(ctx: MatchCtx):
@@ -574,9 +578,10 @@ async def h_run_rate(ctx: MatchCtx, r: Route) -> Answer:
         """SELECT seq, innings, score_runs, legal_balls FROM balls WHERE match_id=$1 AND run_no=$2
            ORDER BY seq DESC LIMIT 1""", ctx.match_id, ctx.run_no)
     rr = run_rate(row["score_runs"], row["legal_balls"])
-    text = (f"{ctx.batting_team(row['innings'])} are scoring at {rr:.2f} runs an over "
+    text = (f"{ctx.batting_team(row['innings'])} are scoring at {rr} runs an over "
             f"({row['score_runs']} runs from {overs_str(row['legal_balls'])} overs).")
-    return Answer(text, "run_rate", seqs=[row["seq"]], data={"runRate": rr})
+    return Answer(text, "run_rate", seqs=[row["seq"]],
+                  data={"runRate": rr, "runs": row["score_runs"], "overs": overs_str(row["legal_balls"])})
 
 
 async def h_target(ctx: MatchCtx, r: Route) -> Answer:
@@ -600,9 +605,10 @@ async def h_target(ctx: MatchCtx, r: Route) -> Answer:
     else:
         rrr = round(need * 6 / left, 2) if left else 0.0
         text = (f"{ctx.batting_team(2)} need {need} more from {_plural(left, 'ball')} to reach {target} "
-                f"(required rate {rrr:.2f}).")
+                f"(required rate {rrr}).")
     return Answer(text, "target", seqs=[x for x in (first["lastSeq"], row["seq"] if row else None) if x],
-                  data={"target": target, "need": max(need, 0), "ballsLeft": left})
+                  data={"target": target, "need": max(need, 0), "ballsLeft": left,
+                        "requiredRate": round(need * 6 / left, 2) if left and need > 0 else None})
 
 
 async def h_partnership(ctx: MatchCtx, r: Route) -> Answer:
@@ -649,7 +655,8 @@ async def h_previous_result(ctx: MatchCtx, r: Route) -> Answer:
     i1, i2 = row["innings1"] or {}, row["innings2"] or {}
     text = (f"Previous match: {row['result']}. Scores: {i1.get('team', 'first innings')} "
             f"{i1.get('runs')}/{i1.get('wickets')}, {i2.get('team', 'second innings')} {i2.get('runs')}/{i2.get('wickets')}.")
-    return Answer(text, "previous_result", data={"runNo": row["run_no"], "result": row["result"]})
+    return Answer(text, "previous_result", data={"runNo": row["run_no"], "result": row["result"],
+                                                 "innings1": i1, "innings2": i2})
 
 
 HANDLERS = {

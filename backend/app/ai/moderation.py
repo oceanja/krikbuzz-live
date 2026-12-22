@@ -79,6 +79,11 @@ def word_list_check(text: str) -> str | None:
         joined = run.replace(" ", "")
         if any(stem in joined for stem in STEMS if len(stem) >= 4):
             return "abusive language"
+    # Words split by punctuation: "bhen-chod", "mother_fucker"
+    for joined in re.findall(r"[a-z]+(?:[-._][a-z]+)+", t):
+        j = re.sub(r"[-._]", "", joined)
+        if j.startswith(STEMS) or _squash_repeats(j).startswith(_STEMS_SQ):
+            return "abusive language"
     for tok in re.findall(r"[a-z]+", t):
         if tok in WORDS:
             return "abusive language"
