@@ -1,4 +1,5 @@
 import type { StreamView } from '../stream'
+import { teamColor } from '../teamColors'
 
 /** Stand-out #4: we own the simulator, so we replay the rest of the match 300 times
  *  after every over and show the real share of wins. No AI guess involved. */
@@ -22,8 +23,8 @@ export function WinProbability({ view }: { view: StreamView }) {
         <span className="muted xsmall">{wp.sims} simulated finishes after {wp.after} ov</span>
       </div>
       <div className="winprob__bar" role="img" aria-label={`${a.name} ${pa}%, ${b.name} ${pb}%`}>
-        <span className="winprob__a" style={{ width: `${pa}%` }}>{a.short} {Math.round(pa)}%</span>
-        <span className="winprob__b" style={{ width: `${pb}%` }}>{Math.round(pb)}% {b.short}</span>
+        <span className="winprob__a" style={{ width: `${pa}%`, background: teamColor(a.key) }}>{a.short} {Math.round(pa)}%</span>
+        <span className="winprob__b" style={{ width: `${pb}%`, background: teamColor(b.key) }}>{Math.round(pb)}% {b.short}</span>
       </div>
       {hist.length > 2 && (
         <svg className="winprob__spark" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">

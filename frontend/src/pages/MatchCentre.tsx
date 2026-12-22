@@ -10,7 +10,7 @@ import { announce } from '../format'
 import { useMatchStream, useMediaQuery } from '../hooks'
 
 type Tab = 'feed' | 'predict' | 'chat' | 'ask'
-const LABELS: Record<Tab, string> = { feed: 'Feed', predict: 'Predict', chat: 'Chat', ask: 'Ask' }
+const LABELS: Record<Tab, string> = { feed: '📋 Feed', predict: '🎯 Predict', chat: '💬 Chat', ask: '✨ Ask' }
 
 export default function MatchCentre() {
   const { id = 'demo' } = useParams()

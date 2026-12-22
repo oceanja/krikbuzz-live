@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef } from 'react'
 import type { StreamView } from '../stream'
 import type { Ball, InningsSummary } from '../types'
-import { outcome, surname } from '../format'
+import { chipKind, outcome, surname } from '../format'
 import { BallChip } from './Scoreboard'
 
 interface OverGroup {
@@ -16,8 +16,10 @@ interface OverGroup {
 const BallRow = memo(function BallRow({ b, text, source, highlighted }: {
   b: Ball; text?: string; source?: string; highlighted: boolean
 }) {
+  const kind = chipKind(b)
+  const borderClass = b.wicket ? ' ballrow--w' : kind === 'six' ? ' ballrow--six' : kind === 'four' ? ' ballrow--four' : ''
   return (
-    <li id={`ball-${b.seq}`} className={`ballrow${highlighted ? ' ballrow--hl' : ''}${b.wicket ? ' ballrow--w' : ''}`}
+    <li id={`ball-${b.seq}`} className={`ballrow${highlighted ? ' ballrow--hl' : ''}${borderClass}`}
       tabIndex={highlighted ? -1 : undefined}>
       <BallChip b={b} />
       <div className="ballrow__body">

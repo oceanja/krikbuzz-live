@@ -1,9 +1,28 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { MatchStream, StreamView } from '../stream'
 import type { Ball } from '../types'
 import { chipKind, chipLabel, outcome } from '../format'
 import { useNow } from '../hooks'
+import { teamColor } from '../teamColors'
 import { WinProbability } from './WinProbability'
+
+const CONF_COLORS = ['#f59e0b', '#22c55e', '#e6edf8', '#f87171', '#60a5fa', '#34d399']
+const CONF_DOTS = Array.from({ length: 18 }, (_, i) => {
+  const angle = (i / 18) * 2 * Math.PI
+  const dist = 70 + (i % 3) * 35
+  return { tx: Math.round(Math.cos(angle) * dist), ty: Math.round(Math.sin(angle) * dist), color: CONF_COLORS[i % 6] }
+})
+
+function Confetti({ seq }: { seq: number }) {
+  return (
+    <div className="confetti-wrap" aria-hidden="true">
+      {CONF_DOTS.map((d, i) => (
+        <span key={`${seq}-${i}`} className="confetti-dot"
+          style={{ background: d.color, '--tx': `${d.tx}px`, '--ty': `${d.ty}px` } as React.CSSProperties} />
+      ))}
+    </div>
+  )
+}
 
 export function BallChip({ b, size = 'md' }: { b: Ball; size?: 'sm' | 'md' }) {
   return (
@@ -82,10 +101,13 @@ function EventBurst({ view }: { view: StreamView }) {
   }, [ev])
   if (!show) return null
   const text = show.kind === 'six' ? 'SIX!' : show.kind === 'four' ? 'FOUR!' : 'WICKET!'
+  const flashColor = show.kind === 'six' ? '#f59e0b' : show.kind === 'four' ? '#22c55e' : '#f87171'
   return (
-    <div className={`burst burst--${show.kind}`} aria-hidden="true" key={show.seq}>
-      {text}
-    </div>
+    <>
+      <div className="stadium-flash" style={{ background: flashColor }} aria-hidden="true" key={`f-${show.seq}`} />
+      {show.kind === 'six' && <Confetti seq={show.seq} />}
+      <div className={`burst burst--${show.kind}`} aria-hidden="true" key={show.seq}>{text}</div>
+    </>
   )
 }
 
@@ -95,6 +117,11 @@ export function Scoreboard({ view, stream }: { view: StreamView; stream: MatchSt
   if (!snap) return <div className="card scoreboard skeleton" aria-busy="true">Loading the match…</div>
 
   const board = last?.board ?? snap.board ?? null
+  const aColor = teamColor(snap.battingFirst?.key)
+  const bColor = teamColor(snap.battingSecond?.key)
+  const gradientStyle = useMemo(() => ({
+    background: `linear-gradient(135deg, ${aColor}22 0%, transparent 45%, ${bColor}22 100%), linear-gradient(180deg, #172033, var(--surface))`
+  }), [aColor, bColor])
   const score = last?.score ?? snap.score
   const innings = last?.innings ?? snap.innings ?? 1
   const team = board?.battingTeam ?? snap.score?.team ?? snap.battingFirst?.name
@@ -108,7 +135,7 @@ export function Scoreboard({ view, stream }: { view: StreamView; stream: MatchSt
   const overDone = last && thisOver.filter((b) => b.isLegal).length === 6
 
   return (
-    <section className="card scoreboard" aria-labelledby="sb-title">
+    <section className="card scoreboard" aria-labelledby="sb-title" style={gradientStyle}>
       <EventBurst view={view} />
       <div className="scoreboard__top">
         <h1 id="sb-title" className="scoreboard__title">{snap.title}</h1>

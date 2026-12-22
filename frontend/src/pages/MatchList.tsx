@@ -3,12 +3,28 @@ import { api } from '../api'
 import { usePolling } from '../hooks'
 import type { MatchListItem } from '../types'
 
+interface StatusMatch { running: boolean; lastSeq: number }
+interface StatusData { fans: number; matches: StatusMatch[] }
+
 export default function MatchList() {
   const { data, error } = usePolling(() => api<MatchListItem[]>('/api/matches'), 5000)
+  const { data: status } = usePolling(() => api<StatusData>('/api/status'), 15000)
+
+  const totalBalls = status?.matches.reduce((s, m) => s + m.lastSeq, 0) ?? 0
+  const liveCount = status?.matches.filter(m => m.running).length ?? 0
+  const watching = status?.fans ?? 0
+
   return (
     <div className="page">
       <h1 className="page__title">Live matches</h1>
       <p className="muted">Every ball reaches every fan within a second, and a fan who drops out catches up without missing one.</p>
+      {status && (
+        <div className="hero-stats">
+          <div><div className="hero-stat__val">{liveCount}</div><div className="hero-stat__label">Live now</div></div>
+          <div><div className="hero-stat__val">{totalBalls.toLocaleString()}</div><div className="hero-stat__label">Balls bowled</div></div>
+          <div><div className="hero-stat__val">{watching}</div><div className="hero-stat__label">Watching</div></div>
+        </div>
+      )}
       {error && !data && <p className="note note--err" role="alert">Couldn't load matches: {error}. Retrying…</p>}
       {!data && !error && <div className="card skeleton" aria-busy="true">Loading matches…</div>}
       {data && data.length === 0 && <div className="card empty">No matches right now.</div>}
