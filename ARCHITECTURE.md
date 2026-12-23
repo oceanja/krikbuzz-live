@@ -11,21 +11,23 @@ flowchart TB
         API["REST API<br/>auth · predict · chat · ask"]
         HUB["WebSocket hub<br/>replay first, then live"]
         SIM["Ball simulator<br/>one ball every 2.5 s"]
+        SAVEQ["Save queue<br/>single background worker"]
         AIW["AI helpers<br/>validate · fall back"]
     end
     DB[("Postgres<br/>balls · users · predictions · chat")]
-    LLM["Gemini (Groq as backup)"]
+    LLM["Groq (Gemini as backup)"]
 
     UI -- HTTPS --> API
     HUB -- "balls, chat, scores" --> UI
-    SIM -- "1. save" --> DB
-    SIM -- "2. send" --> HUB
+    SIM -- "1. publish immediately" --> HUB
+    SIM -- "2. enqueue" --> SAVEQ
+    SAVEQ -- "3. persist in order" --> DB
     AIW -- "commentary after the ball" --> HUB
     API <--> DB
     AIW <--> LLM
 ```
 
-**Rule:** each ball is saved first and sent second. The AI never sits between the two.
+**Hot-path rule:** each ball is published to WebSocket fans *first*, then enqueued for a single background worker that persists rows to Postgres in FIFO order. This keeps delivery latency at network-RTT only (~10 ms p50). The AI never sits on the delivery path.
 
 ## Code map
 
@@ -33,7 +35,7 @@ flowchart TB
 |---|---|
 | `backend/app/cricket/engine.py` | Pure T20 engine: `bowl()` makes a delivery, `apply()` updates state. Used live, on restart and for win probability |
 | `backend/app/cricket/scoring.py` | Overs, run rate, buckets, points, and the scorecard rebuilt from balls |
-| `backend/app/simulator.py` | Match runner: lock over → generate over → save → publish; scoring, summaries, win probability |
+| `backend/app/simulator.py` | Match runner: lock over → generate over → **publish → enqueue save**; background worker persists balls sequentially; scoring, summaries, win probability |
 | `backend/app/hub.py` | Per-client queues, replay hand-off, local or Redis fan-out |
 | `backend/app/routes/ws.py` | `/ws?matchId=&since=`: register, replay, drain, go live |
 | `backend/app/routes/matches.py` | Matches, balls, predictions, leaderboard, chat, ask, simulate |
@@ -73,10 +75,11 @@ Balls are the only source of truth. The scoreboard, scorecard, leaderboard and e
 1. The client connects with `?since=<last seq it showed>`.
 2. The server **registers the client first**. Live balls start landing in its private queue, but its sender is not running yet, so those balls are held.
 3. The server streams every stored ball with `seq > since` from Postgres, in order, in pages of 500.
-4. It starts the sender. The sender drains the held queue, **skips any seq already sent**, and continues live.
-5. The client ignores any seq it already has. If it sees a jump, it holds the newer ball, fetches the missing ones with `GET /balls?since=`, and applies them in order.
+4. After the DB replay, it **tops up from the simulator's in-memory `run_balls`** for any balls published but not yet persisted (still in the save queue). This closes the gap introduced by the publish-first design.
+5. It starts the sender. The sender drains the held queue, **skips any seq already sent**, and continues live.
+6. The client ignores any seq it already has. If it sees a jump, it holds the newer ball, fetches the missing ones with `GET /balls?since=`, and applies them in order.
 
-Without step 2, a ball bowled during the replay would be lost. A ball is saved before it is published, so any ball a fan could have seen is in the database. If `since` is older than what we keep, the server sends `reset` with the current scoreboard.
+Without step 2, a ball bowled during the replay would be lost. Without step 4, a reconnecting client could miss the most recent 1–3 balls still in the save queue. If `since` is older than what we keep, the server sends `reset` with the current scoreboard.
 
 Each client has its own queue and sender task, so one slow phone never delays the others. A client whose queue passes 2000 messages is disconnected and replays on return.
 
@@ -136,7 +139,7 @@ Abuse gets 422 and is stored as `blocked`, never broadcast. If the AI is down, m
 | Choice | What we accept |
 |---|---|
 | One process | A restart drops every socket for a few seconds; clients reconnect with backoff and jitter, then replay |
-| Save before send | A few ms per ball (p95 DB save is shown on `/status`), in exchange for replay that is always complete |
+| Publish before save | Very recent balls may not be in Postgres yet when a client reconnects; the replay handler tops up from the in-memory `run_balls` list to cover the gap |
 | Over generated at lock time | A wicket that ends an innings early voids the next over's open predictions |
 | Fixed intent list | Unusual questions are refused rather than guessed |
 | In-memory rate limits | Per instance only; with several instances they move to Redis (below) |
