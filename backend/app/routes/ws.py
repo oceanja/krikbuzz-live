@@ -92,6 +92,15 @@ async def _replay(ctx, client: Client, runner, since: int) -> None:
         cursor = rows[-1]["seq"]
         if len(rows) < 500:
             break
+    # Top up with in-memory balls not yet persisted to DB (still in save queue).
+    for b in runner.run_balls:
+        if b["seq"] > cursor:
+            msg = ball_message(b)
+            msg["replay"] = True
+            await client.send_ball_now(json.dumps(msg, separators=(",", ":")), b["seq"])
+            sent += 1
+            cursor = b["seq"]
+
     metrics.counters["ws.replayed_balls"] += sent
     await client.ws.send_text(json.dumps({"type": "replay_done", "count": sent, "fromSeq": since,
                                           "toSeq": client.last_seq or since}))
