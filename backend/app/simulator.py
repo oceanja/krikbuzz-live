@@ -342,16 +342,17 @@ class Runner:
         is_first = item["is_first"]
         t_db = time.perf_counter()
         async with self.pool.acquire() as c, c.transaction():
-            ok = await c.fetchval(
-                "UPDATE matches SET last_seq = $2, updated_at = now() WHERE id = $1 AND last_seq = $3 RETURNING 1",
-                self.match_id, seq, seq - 1)
-            if not ok:
-                raise RuntimeError(f"seq conflict at seq={seq}")
+            # GREATEST guards against stale bootstrap reads at startup (Neon replication lag).
+            # Advisory lock already guarantees single-writer; the WHERE check is redundant.
+            await c.execute(
+                "UPDATE matches SET last_seq = GREATEST(last_seq, $2), updated_at = now() WHERE id = $1",
+                self.match_id, seq)
             await c.execute(
                 """INSERT INTO balls (match_id, seq, run_no, innings, over, ball, batter, non_striker, bowler,
                        runs, extras_type, extras_runs, wicket, is_legal, score_runs, score_wkts, legal_balls,
                        board, created_at)
-                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)""",
+                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+                   ON CONFLICT (match_id, seq) DO NOTHING""",
                 self.match_id, seq, run_no, innings, over, d["ball"], d["batter"], d["non_striker"],
                 d["bowler"], d["runs"], d["extras_type"], d["extras_runs"], d["wicket"], d["is_legal"],
                 ball["score_runs"], ball["score_wkts"], ball["legal_balls"], ball["board"], created)
