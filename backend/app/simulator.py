@@ -81,6 +81,8 @@ class Runner:
         self.bg: set[asyncio.Task] = set()
         self.last_ball_at = 0.0
         self.recent_templates: list[str] = []
+        self._save_q: asyncio.Queue = asyncio.Queue()
+        self._saver: asyncio.Task | None = None
 
     # ------------------------------------------------------------ lifecycle
 
@@ -108,6 +110,7 @@ class Runner:
             return
         self.running = True
         self.task = asyncio.create_task(self._loop())
+        self._saver = asyncio.create_task(self._save_worker())
 
     async def stop(self) -> None:
         self.running = False
@@ -115,6 +118,12 @@ class Runner:
             self.task.cancel()
             try:
                 await self.task
+            except (asyncio.CancelledError, Exception):
+                pass
+        if self._saver and not self._saver.done():
+            self._saver.cancel()
+            try:
+                await self._saver
             except (asyncio.CancelledError, Exception):
                 pass
         await self._release_leader()
@@ -303,6 +312,54 @@ class Runner:
                          requiredRate=round(need * 6 / left, 2) if left else None)
         return board
 
+    async def _save_worker(self) -> None:
+        """Single background worker that persists balls to DB in order, keeping the hot path fast."""
+        while True:
+            try:
+                item = await asyncio.wait_for(self._save_q.get(), timeout=2.0)
+            except asyncio.TimeoutError:
+                if not self.running:
+                    return
+                continue
+            except asyncio.CancelledError:
+                return
+            try:
+                await self._do_save(item)
+            except Exception:
+                log.exception("ball save failed seq=%s", item.get("seq"))
+                metrics.counters["sim.save_errors"] += 1
+            finally:
+                self._save_q.task_done()
+
+    async def _do_save(self, item: dict) -> None:
+        seq = item["seq"]
+        ball = item["ball"]
+        d = item["d"]
+        innings = item["innings"]
+        over = item["over"]
+        created = item["created"]
+        run_no = item["run_no"]
+        is_first = item["is_first"]
+        t_db = time.perf_counter()
+        async with self.pool.acquire() as c, c.transaction():
+            ok = await c.fetchval(
+                "UPDATE matches SET last_seq = $2, updated_at = now() WHERE id = $1 AND last_seq = $3 RETURNING 1",
+                self.match_id, seq, seq - 1)
+            if not ok:
+                raise RuntimeError(f"seq conflict at seq={seq}")
+            await c.execute(
+                """INSERT INTO balls (match_id, seq, run_no, innings, over, ball, batter, non_striker, bowler,
+                       runs, extras_type, extras_runs, wicket, is_legal, score_runs, score_wkts, legal_balls,
+                       board, created_at)
+                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)""",
+                self.match_id, seq, run_no, innings, over, d["ball"], d["batter"], d["non_striker"],
+                d["bowler"], d["runs"], d["extras_type"], d["extras_runs"], d["wicket"], d["is_legal"],
+                ball["score_runs"], ball["score_wkts"], ball["legal_balls"], ball["board"], created)
+            if is_first:
+                await c.execute("UPDATE match_runs SET first_seq = $3 WHERE match_id=$1 AND run_no=$2",
+                                self.match_id, run_no, seq)
+        metrics.save_ms.append((time.perf_counter() - t_db) * 1000)
+
     async def bowl(self, d: dict, idx: int, lines_task) -> None:
         created = datetime.now(timezone.utc)
         t0 = time.time()
@@ -316,34 +373,21 @@ class Runner:
         ball.update(score_runs=tally.runs, score_wkts=tally.wickets, legal_balls=tally.legal,
                     board=self._board(d, tally))
 
-        # 1. Save first. The UPDATE's WHERE proves we are the only writer of this seq.
-        t_db = time.perf_counter()
-        async with self.pool.acquire() as c, c.transaction():
-            ok = await c.fetchval(
-                "UPDATE matches SET last_seq = $2, updated_at = now() WHERE id = $1 AND last_seq = $3 RETURNING 1",
-                self.match_id, seq, seq - 1)
-            if not ok:
-                raise RuntimeError("seq conflict: another simulator wrote to this match")
-            await c.execute(
-                """INSERT INTO balls (match_id, seq, run_no, innings, over, ball, batter, non_striker, bowler,
-                       runs, extras_type, extras_runs, wicket, is_legal, score_runs, score_wkts, legal_balls,
-                       board, created_at)
-                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)""",
-                self.match_id, seq, self.run_no, innings, over, d["ball"], d["batter"], d["non_striker"],
-                d["bowler"], d["runs"], d["extras_type"], d["extras_runs"], d["wicket"], d["is_legal"],
-                ball["score_runs"], ball["score_wkts"], ball["legal_balls"], ball["board"], created)
-            if not self.run_balls:
-                await c.execute("UPDATE match_runs SET first_seq = $3 WHERE match_id=$1 AND run_no=$2",
-                                self.match_id, self.run_no, seq)
-        metrics.save_ms.append((time.perf_counter() - t_db) * 1000)
+        is_first = not self.run_balls
+
+        # Update in-memory state immediately.
         self.last_seq = seq
         self.last_key = (innings, over)
         self.run_balls.append(ball)
         self.last_ball_at = time.time()
         metrics.ball_bowled(self.match_id)
 
-        # 2. Then send.
+        # 1. Send immediately — DB save is handled off the hot path by _save_worker.
         await self.hub.publish(self.match_id, ball_message(ball), created=t0)
+
+        # 2. Enqueue DB save (worker persists balls sequentially, preserving seq ordering).
+        self._save_q.put_nowait({"seq": seq, "ball": ball, "d": d, "innings": innings, "over": over,
+                                  "created": created, "run_no": self.run_no, "is_first": is_first})
 
         # 3. Everything else stays off the ball's path.
         self._spawn(self.emit_commentary(ball, idx, lines_task))
