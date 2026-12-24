@@ -452,9 +452,12 @@ class Runner:
                                                "source": source})
 
     async def score_over(self, run_no: int, innings: int, over: int) -> None:
-        runs = await self.pool.fetchval(
-            """SELECT COALESCE(SUM(runs + extras_runs), 0) FROM balls
-               WHERE match_id=$1 AND run_no=$2 AND innings=$3 AND over=$4""", self.match_id, run_no, innings, over)
+        # Use in-memory run_balls: the save queue may not have written the last ball yet.
+        runs = sum(
+            b["runs"] + (b.get("extras_runs") or 0)
+            for b in self.run_balls
+            if b["run_no"] == run_no and b["innings"] == innings and b["over"] == over
+        )
         pts = [prediction_points(b, runs) for b in BUCKETS]
         # status='pending' makes this idempotent: a retry can never add points twice.
         scored = await self.pool.fetch(

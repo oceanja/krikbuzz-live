@@ -114,14 +114,16 @@ function EventBurst({ view }: { view: StreamView }) {
 export function Scoreboard({ view, stream }: { view: StreamView; stream: MatchStream }) {
   const snap = view.snapshot
   const last = view.balls[view.balls.length - 1]
-  if (!snap) return <div className="card scoreboard skeleton" aria-busy="true">Loading the match…</div>
-
-  const board = last?.board ?? snap.board ?? null
-  const aColor = teamColor(snap.battingFirst?.key)
-  const bColor = teamColor(snap.battingSecond?.key)
+  // useMemo must be called unconditionally (before any early return).
+  const aColor = teamColor(snap?.battingFirst?.key)
+  const bColor = teamColor(snap?.battingSecond?.key)
   const gradientStyle = useMemo(() => ({
     background: `linear-gradient(135deg, ${aColor}22 0%, transparent 45%, ${bColor}22 100%), linear-gradient(180deg, #172033, var(--surface))`
   }), [aColor, bColor])
+
+  if (!snap) return <div className="card scoreboard skeleton" aria-busy="true">Loading the match…</div>
+
+  const board = last?.board ?? snap.board ?? null
   const score = last?.score ?? snap.score
   const innings = last?.innings ?? snap.innings ?? 1
   const team = board?.battingTeam ?? snap.score?.team ?? snap.battingFirst?.name

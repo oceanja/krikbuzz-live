@@ -68,7 +68,7 @@ Balls are the only source of truth. The scoreboard, scorecard, leaderboard and e
 - One ball every `BALL_INTERVAL_MS` (2500 ms; config clamps it to at most 3000 ms). There is no break between overs, innings or matches. When a match ends, the next ball starts the next loop.
 - The loop uses a fixed schedule (`next_t += interval`). A slow step therefore shortens the next sleep instead of drifting.
 - On restart, the runner reads the current run's balls from Postgres and re-applies them through the same `engine.apply()`. The state it rebuilds is identical to the live one (unit-tested).
-- `UPDATE matches SET last_seq = $seq WHERE last_seq = $seq - 1` proves there is only one writer. A Postgres advisory lock (`pg_try_advisory_lock`) ensures one simulator per match, even with two instances.
+- `UPDATE matches SET last_seq = GREATEST(last_seq, $seq)` advances the sequence; a Postgres advisory lock (`pg_try_advisory_lock`) ensures only one simulator runs per match, even with two instances.
 
 ### 2. A reconnecting fan misses nothing
 
