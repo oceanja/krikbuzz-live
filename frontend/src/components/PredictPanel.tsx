@@ -110,28 +110,36 @@ export function PredictPanel({ view, matchId }: { view: StreamView; matchId: str
           {!user ? (
             <p><Link to={`/login?next=/match/${matchId}`}>Log in</Link> to predict and climb the leaderboard.</p>
           ) : picked ? (
-            <p className="predict__picked">Your pick: <strong>{picked.bucket}</strong> ✓ locked in</p>
+            <div className="predict__picked">
+              <span>Your pick: <strong className="num">{picked.bucket} runs</strong></span>
+              <span className="predict__picked-badge">✓ locked</span>
+            </div>
           ) : (
             <div className="buckets" role="group" aria-label={`Runs in over ${w.over}`}>
               {BUCKETS.map((b) => (
                 <button key={b.id} className="bucket" onClick={() => submit(b.id)} disabled={busy !== null}
-                  aria-label={`${b.label} runs`}>
+                  aria-label={`${b.label} runs — 10 points if correct`}>
+                  <span className="bucket__pts">+10 pts</span>
                   <span className="bucket__label num">{b.label}</span>
                   <span className="bucket__hint">{busy === b.id ? 'Saving…' : b.hint}</span>
                 </button>
               ))}
             </div>
           )}
-          <p className="muted xsmall">Right bucket 10 points · next bucket 3 · two away 0. Wides, no-balls and byes count.</p>
+          <p className="muted xsmall">Exact bucket → 10 pts · adjacent → 3 pts · two away → 0. Wides, no-balls and byes count.</p>
         </div>
       )}
       {msg && <p className={msg.kind === 'ok' ? 'note note--ok' : 'note note--err'} role="alert">{msg.text}</p>}
 
       {lastResult && (
-        <p className="note" role="status">
-          Over {lastResult.over} went for <strong className="num">{lastResult.runs}</strong> ({lastResult.bucket}).
-          {lastMine && lastMine.points !== null && <> You scored <strong className="num">+{lastMine.points}</strong>.</>}
-        </p>
+        <div className={`note over-result${lastMine?.points ? ' note--ok' : ''}`} role="status">
+          <span>Over {lastResult.over} · <strong className="num">{lastResult.runs} runs</strong> <span className="muted">({lastResult.bucket})</span></span>
+          {lastMine && lastMine.points !== null && (
+            <span className={`over-result__pts${lastMine.points > 0 ? ' over-result__pts--won' : ''}`}>
+              {lastMine.points > 0 ? `+${lastMine.points} pts` : 'No points'}
+            </span>
+          )}
+        </div>
       )}
 
       <h3 className="panel__sub">Leaderboard <Link className="small" to={`/match/${matchId}/leaderboard`}>see all</Link></h3>

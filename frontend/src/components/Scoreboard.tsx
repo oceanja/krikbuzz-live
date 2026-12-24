@@ -178,7 +178,16 @@ export function Scoreboard({ view, stream }: { view: StreamView; stream: MatchSt
         <div className="batters">
           <div className="batter batter--on">
             <span>{board.striker.name}<span aria-label="on strike">*</span></span>
-            <span className="num">{board.striker.runs} <span className="muted">({board.striker.balls})</span></span>
+            <span className="batter__stats">
+              <span className="num">{board.striker.runs}</span>
+              <span className="muted num"> ({board.striker.balls})</span>
+              {(board.striker.fours > 0 || board.striker.sixes > 0) && (
+                <span className="batter__extras">
+                  {board.striker.fours > 0 && <span className="batter__four">{board.striker.fours}×4</span>}
+                  {board.striker.sixes > 0 && <span className="batter__six">{board.striker.sixes}×6</span>}
+                </span>
+              )}
+            </span>
           </div>
           {board.nonStriker && (
             <div className="batter">
@@ -191,6 +200,12 @@ export function Scoreboard({ view, stream }: { view: StreamView; stream: MatchSt
             <span className="num">{board.bowler.wickets}/{board.bowler.runs} <span className="muted">({board.bowler.overs})</span></span>
           </div>
         </div>
+      )}
+      {board && !board.inningsOver && board.partnership && board.partnership.balls > 0 && (
+        <p className="partnership">
+          Partnership: <strong className="num">{board.partnership.runs}</strong>
+          <span className="muted"> ({board.partnership.balls} balls)</span>
+        </p>
       )}
 
       <div className="thisover">
